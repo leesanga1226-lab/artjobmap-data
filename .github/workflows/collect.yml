@@ -4,6 +4,9 @@ on:
     # 한국 시간 23:50 · 08:50 · 12:50 · 17:50 (GitHub는 몇 분 늦게 시작할 수 있어 미리 시작)
     - cron: '50 14,23,3,8 * * *'
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['data.json', 'README.md']
 permissions:
   contents: write
 concurrency:
