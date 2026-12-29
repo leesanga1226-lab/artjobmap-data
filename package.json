@@ -1,0 +1,7 @@
+{
+  "name": "artjobmap-data",
+  "private": true,
+  "type": "module",
+  "description": "아트잡맵 공고 자동 수집 (아트모아·아르코 잡마켓·아트누리)",
+  "dependencies": { "jsdom": "^24.1.0" }
+}
