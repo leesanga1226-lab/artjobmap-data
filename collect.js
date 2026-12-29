@@ -9,13 +9,13 @@
   };
   const PRIV_FD = /롯데|삼성|태진|파마리서치|대유|CJ|씨제이|현대|LG|엘지|두산|금호|아모레|신한|KT|한화|SK|포스코|GS|효성|코오롱|LS|네이버|카카오|목목|아산나눔|호암|리움/;
   const PUB_FD = o => /국립|도립|시립|구립|군립/.test(o) || !PRIV_FD.test(o) && (orgRegion(o) !== '기타' || /국립|도립|시립|구립|군립|문화관광재단|연수|예천|고흥|청송|영월|정선|단양|보령|당진|서산|논산|익산|남원|정읍|완주|광양|나주|해남|강진|담양|거제|양산|밀양|사천|김천|영주|상주|문경|경산|칠곡/.test(o));
-  const orgType = o => /재단/.test(o) ? (PUB_FD(o) ? '공공 문화재단' : '민간·기업 재단')
+  const orgType = o => /재단|\(재\)|㈶/.test(o) ? (PUB_FD(o) ? '공공 문화재단' : '민간·기업 재단')
     : /시청|구청|군청|도청|국립|시립|도립|구립|군립|공단|공사$|진흥원|위원회|박물관문화재단|정부|센터\(공공\)|교육청|청$/.test(o) ? '공공'
     : /주식회사|㈜|\(주\)|유한회사|컴퍼니|엔터|스튜디오|갤러리|코리아|프로덕션|미디어|그룹/.test(o) ? '기업' : '단체·기타';
   const EMP = ['정규직', '계약직', '인턴', '시간제', '프리랜서'];
   const emp = s => EMP.find(e => (s || '').includes(e)) || (/기간|일용|단시간/.test(s || '') ? '계약직' : '기타');
   const CAT = [
-    ['art', /단원|배우|연주자|무용수|가수|아티스트|출연자|오디션|성악|객원|반주자|하프|첼로|바이올린|트럼펫|피아니스트/],
+    ['art', /예술감독|상임지휘|지휘자|단원|배우|연주자|무용수|가수|아티스트|출연자|오디션|성악|객원|반주자|하프|첼로|바이올린|트럼펫|피아니스트/],
     ['tech', /무대|조명|음향|기술감독|기계|기술팀|테크니컬|영상\s*감독|엔지니어|스태프|무대감독|크루/],
     ['cur', /학예|큐레이터|전시|소장품|아키비스트|아카이브|연구원\(학예\)/],
     ['spc', /시설|공간\s*운영|공간운영|문화공간\s*운영|생활문화센터|센터\s*운영|건물\s*관리|미화|경비/],
@@ -150,7 +150,7 @@
         if (!list.length || list[list.length - 1].reg < cutoff) break;
       }
       const seen = new Set();
-      const keep = rows.filter(x => x.st === '진행중' && x.reg >= cutoff && (!x.end || x.end >= today)).filter(x => {
+      const keep = rows.filter(x => !/^\s*(테스트|test|TEST)\s*\d*\s*$/.test(x.t)).filter(x => x.st === '진행중' && x.reg >= cutoff && (!x.end || x.end >= today)).filter(x => {
         const k = x.o + '|' + x.t; if (seen.has(k)) return false; seen.add(k); return true;
       });
       const fresh = keep.filter(x => !known.has('am:' + x.id));
