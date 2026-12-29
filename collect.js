@@ -127,7 +127,7 @@
       const li = a.closest('li');
       const m = (a.getAttribute('onclick') || '').match(/goView\('([^']+)'\s*,\s*'([^']*)'/);
       const g = k => { const s = [...li.querySelectorAll('ul.txt li')].find(x => x.querySelector('strong')?.textContent.trim() === k); return s ? (s.querySelector('em')?.textContent || '').replace(/\s+/g, ' ').trim() : ''; };
-      return m && { id: m[1], o: m[2].trim(), t: a.textContent.replace(/\s+/g, ' ').trim(), tg: g('지원대상'), end: date(g('마감일')), v: +((li.querySelector('.view')?.textContent || '').replace(/\D/g, '') || 0) };
+      return m && { id: m[1], o: m[2].trim(), t: a.textContent.replace(/\s+/g, ' ').trim().replace(/^(진행중|진행|진|마감|예정)\s+/, ''), tg: g('지원대상'), end: date(g('마감일')), v: +((li.querySelector('.view')?.textContent || '').replace(/\D/g, '') || 0) };
     }).filter(Boolean);
   }
   const AN_SKIP = /심의|평가위원|후보자|추천|운영기관|참여기관|거점기관|기관\s*모집|기관\s*공모|공모\s*안내|시민기획단|서포터즈|위원\s*모집|자문/;
