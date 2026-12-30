@@ -202,7 +202,8 @@
       }
     } catch (e) { stat.errors.push('아트누리: ' + e.message); for (const x of base) if (x.s === 'an') out.push(x); }
     const EDU = /예술교육|문화예술교육|교육파트|교육단원|예술강사|강사풀|에듀케이터|교육사\b|교육 ?프로그램|교육 ?기획|교육 ?담당|교육 ?운영|강사|교사|레슨|선생님|튜터/;
-    for (const x of out) { let g = (x.g || 'G').replace(/[EF]/g, ''); if (x.c === 'edu' || EDU.test(x.t)) g += 'E'; if (/축제|페스티벌|festival|영화제|비엔날레|트리엔날레|아트페어/i.test(x.t + ' ' + x.o)) g += 'F'; x.g = g; }
+    const CLS = /클래식|오케스트라|교향|필하모닉|심포니|관현악|실내악|챔버|체임버|오페라|성악|합창|콘서트홀|지휘|현악|목관|금관|하프|바이올린|첼로/i;
+    for (const x of out) { let g = (x.g || 'G').replace(/[EFCMN]/g, ''); if (CLS.test(x.t + ' ' + x.o)) { if (g === 'G') g = ''; if (!g.includes('U')) g += 'U'; g += 'C'; } if (x.c === 'edu' || EDU.test(x.t)) g += 'E'; if (/축제|페스티벌|festival|비엔날레|트리엔날레|아트페어/i.test(x.t + ' ' + x.o)) g += 'F'; if (/영화|시네마|cinema|film|필름|영상위원회/i.test(x.t + ' ' + x.o)) g += 'M'; x.g = g || 'G'; }
     // 예술행정 = 공공기관·문화재단의 사업운영·경영지원 / 사업운영 = 예술기업·예술단체의 지원사업·프로젝트 운영(정산·회계·행정·PM 포함)
     for (const x of out) if (x.c === 'plan' || x.c === 'adm') x.c = /공공|재단/.test(x.k || '') ? 'adm' : 'plan';
     return { items: out, stat };
