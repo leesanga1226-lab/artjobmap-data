@@ -1,7 +1,7 @@
 name: 공고 수집
 on:
   schedule:
-    # 한국 시간 23:50 · 08:50 · 12:50 · 17:50 (GitHub는 몇 분 늦게 시작할 수 있어 미리 시작)
+    # 매시 17분 (GitHub 예약 실행은 늦어지거나 빠질 수 있어 자주 돌림)
     - cron: '17 * * * *'
   workflow_dispatch:
   push:
