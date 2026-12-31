@@ -27,7 +27,9 @@ async function fetchText(url, o = {}) {
       return await r.text();
     } catch (e) { last = e; await sleep(1500 * (t + 1)); }
   }
-  throw last;
+  // 'fetch failed'만으로는 원인을 알 수 없어 연결 오류 코드(예: UND_ERR_CONNECT_TIMEOUT)를 붙인다
+  const code = last?.cause?.code || last?.cause?.name;
+  throw code ? new Error(last.message + ' (' + code + ')') : last;
 }
 
 const kst = () => new Date(Date.now() + 9 * 36e5).toISOString();

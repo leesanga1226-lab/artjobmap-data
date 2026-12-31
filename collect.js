@@ -358,8 +358,12 @@
       const t0 = Date.now(), BUDGET = 6 * 60e3;
       const b0 = st.last && st.last < day(2) ? (st.last > floor ? st.last : floor) : day(2);
       const wins = [[b0, today]];
-      const from = st.from && st.from <= b0 ? st.from : b0;
-      if (from > floor) { const f = new Date(from); wins.push([ymd(new Date(Math.max(new Date(floor).getTime(), f.getTime() - 3 * 864e5))), ymd(new Date(f.getTime() - 864e5))]); }
+      // 예약 실행이 하루 네 번 정도라, 한 번에 3일 단위 창을 최대 4개(12일치)까지 거슬러 받는다
+      let from = st.from && st.from <= b0 ? st.from : b0;
+      for (let k = 0; k < 4 && from > floor; k++) {
+        const f = new Date(from), b = ymd(new Date(Math.max(new Date(floor).getTime(), f.getTime() - 3 * 864e5)));
+        wins.push([b, ymd(new Date(f.getTime() - 864e5))]); from = b;
+      }
       const rows = [];
       for (const [w, [b, e]] of wins.entries()) {
         try {
@@ -374,7 +378,7 @@
           }
           rows.push(...part);
           if (w === 0) st.last = today; else st.from = b;
-        } catch (err) { stat.errors.push(`나라일터 ${b}~${e}: ` + hide(err.message)); }
+        } catch (err) { stat.errors.push(`나라일터 ${b}~${e}: ` + hide(err.message)); if (w > 0) break; }
       }
       if (!st.from) st.from = b0;
       state.mp = st;
