@@ -26,6 +26,8 @@ jobs:
           node-version: 20
       - run: npm install --no-audit --no-fund
       - run: node run.mjs
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
       - name: 바뀐 data.json 저장
         run: |
           git config user.name "artjobmap-bot"
