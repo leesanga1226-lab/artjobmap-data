@@ -1,4 +1,4 @@
-// 아트잡맵 수집기: 아트모아·아르코 잡마켓·아트누리 HTML/JSON을 받아 data.json 항목으로 바꾼다.
+// 아트잡맵 수집기: 아트모아·아르코 잡마켓·아트누리 HTML/JSON과 잡알리오 공공데이터 API 응답을 받아 data.json 항목으로 바꾼다.
 // fetchText(url, {method, body, jar}) 를 주입받아 쓴다 (앱에서는 curl.exe, 시험에서는 fetch).
 (function (root) {
   const RG = [['서울'], ['경기'], ['인천'], ['강원'], ['충북'], ['충남', '세종'], ['대전'], ['전북'], ['전남·광주', '전남', '광주'], ['경북'], ['대구'], ['경남'], ['울산'], ['부산'], ['제주']];
@@ -38,7 +38,7 @@
   };
   const GR = [['L', /문학|도서관|출판|서점|책방|시인|소설|번역|문예/], ['V', /미술|갤러리|화랑|전시|학예|큐레이|뮤지엄|박물관|아트페어|사진|공예|조각|회화|아카이브/],
     ['T', /연극|극단|희곡|대학로|뮤지컬/], ['D', /무용|발레|댄스|안무/], ['U', /음악|오케스트라|교향|합창|콘서트|연주|성악|오페라|피아노|밴드|클래식|필하모닉|하프/],
-    ['K', /국악|전통|판소리|사물놀이|민속|국가유산|문화재|한옥|가야금/], ['X', /다원|융복합|미디어아트|복합장르|인터랙티브|실감/]];
+    ['K', /국악|전통|판소리|사물놀이|민속|국가유산|문화재(?!단)|한옥|가야금/], ['X', /다원|융복합|미디어아트|복합장르|인터랙티브|실감/]];
   const FIELD = [['T', /연극|뮤지컬/], ['U', /음악/], ['D', /무용/], ['K', /전통/], ['V', /미술|시각|공예|사진|디자인/], ['L', /문학/], ['X', /다원|영상/]];
   const genre = (txt, tax) => {
     const s = new Set();
@@ -134,11 +134,45 @@
   const AN_JOB = /강사|안내원|인력풀|인턴|단원|직원|채용|스태프|매니저|코디네이터/;
   const AN_G = { '문학': 'L', '시각예술': 'V', '연극': 'T', '뮤지컬': 'T', '무용': 'D', '음악': 'U', '전통예술': 'K', '다원예술': 'X', '문화일반': 'G', '기타': 'G' };
 
-  async function collect(fetchText, { base = [], progress = () => {}, now = new Date() } = {}) {
+  // 잡알리오(공공기관 채용정보, 재정경제부 · data.go.kr 15125273) 응답 중 문화예술 관련 기관 공고만 남긴다
+  const JO_ORG = /문화|예술|콘텐츠|영화|영상물|출판|박물관|미술관|극장|국악|저작권|공예|디자인진흥|국가유산|문화재|발레단|오페라단|합창단|심포니|현대무용단/;
+  const JO_ART = /공연|전시|예술|학예|큐레이|박물관|미술관|극장|문화예술/;
+  const JO_ED = [['학력무관', /무관/], ['고졸', /고졸|고등/], ['전문대', /2~3|2-3|전문/], ['대졸(4년)', /4년|대졸|학사/], ['대학원', /석사|박사|대학원/]];
+  const joStr = v => (Array.isArray(v) ? v.join(',') : String(v ?? '')).trim();
+  const joDate = v => { const m = String(v ?? '').replace(/\D/g, ''); return m.length >= 8 ? m.slice(0, 4) + '-' + m.slice(4, 6) + '-' + m.slice(6, 8) : null; };
+  function parseAlio(text) {
+    let j;
+    try { j = JSON.parse(text); } catch (e) {
+      const m = String(text).match(/<returnAuthMsg>([^<]{1,80})<|<resultMsg>([^<]{1,80})</);
+      throw new Error('응답 형식 오류' + (m ? ' (' + (m[1] || m[2]) + ')' : ''));
+    }
+    if (!['0', '00', '0000', '200'].includes(String(j.resultCode))) throw new Error('응답 코드 ' + String(j.resultCode).slice(0, 10) + ' ' + String(j.resultMsg || '').slice(0, 60));
+    let rows = j.result;
+    if (rows && !Array.isArray(rows)) rows = rows.item || [];
+    return { total: +j.totalCount || 0, rows: Array.isArray(rows) ? rows : [] };
+  }
+  function alioItem(x, today) {
+    const o = joStr(x.instNm), t = joStr(x.recrutPbancTtl).replace(/\s+/g, ' ');
+    const ncs = joStr(x.ncsCdNmLst);
+    if (!o || !t || !(JO_ORG.test(o) || (/문화.?예술/.test(ncs) && JO_ART.test(t)))) return null;
+    const end = joDate(x.pbancEndYmd);
+    if (end && end < today) return null;
+    const ht = joStr(x.hireTypeLst), hn = joStr(x.hireTypeNmLst);
+    const e = /R1010/.test(ht) || /^정규직|,정규직/.test(hn) ? '정규직' : /R106|R107|인턴/.test(ht + hn) ? '인턴' : /R103|R104|계약|비정규/.test(ht + hn) ? '계약직' : emp(hn);
+    const se = joStr(x.recrutSe) + ' ' + joStr(x.recrutSeNm);
+    const ac = joStr(x.acbgCondNmLst);
+    const ed = (JO_ED.find(([, re]) => re.test(ac)) || [''])[0];
+    const it = { id: +joStr(x.recrutPblntSn) || joStr(x.recrutPblntSn), o, t, c: cat(t, []) === 'etc' ? 'plan' : cat(t, []), e, k: '공공', r: region(joStr(x.workRgnNmLst).split(',')[0]),
+      n: /R2010|R2030|신입/.test(se) ? 1 : 0, p: 0, end, reg: joDate(x.pbancBgngYmd) || '', v: 0, d: 1, s: 'jo', g: genre(o + ' ' + t, []) };
+    if (ed) it.ed = ed;
+    return it;
+  }
+
+  async function collect(fetchText, { base = [], progress = () => {}, now = new Date(), alioKey = '' } = {}) {
     const today = ymd(now);
     const cutoff = ymd(new Date(now.getTime() - 76 * 864e5));
     const known = new Map(base.map(x => [x.s + ':' + x.id, x]));
-    const out = [], stat = { am: 0, ak: 0, an: 0, newAm: 0, errors: [] };
+    const out = [], stat = { am: 0, ak: 0, an: 0, jo: 0, newAm: 0, errors: [] };
     // 1. 아트모아
     try {
       const rows = [];
@@ -153,7 +187,9 @@
       const keep = rows.filter(x => !/^\s*(테스트|test|TEST)\s*\d*\s*$/.test(x.t)).filter(x => x.st === '진행중' && x.reg >= cutoff && (!x.end || x.end >= today)).filter(x => {
         const k = x.o + '|' + x.t; if (seen.has(k)) return false; seen.add(k); return true;
       });
-      const fresh = keep.filter(x => !known.has('am:' + x.id));
+      // 예전 규칙에서 '문화재단'의 '문화재'를 전통예술로 잘못 읽은 공고는 상세를 다시 받아 장르를 새로 매긴다 (한 번만)
+      const regen = old => old && !old.gf && /K/.test(old.g || '') && /문화재단/.test(old.o + ' ' + old.t);
+      const fresh = keep.filter(x => !known.has('am:' + x.id) || regen(known.get('am:' + x.id)));
       let i = 0;
       const work = async () => {
         while (i < fresh.length) {
@@ -166,7 +202,8 @@
       for (const x of keep) {
         const old = known.get('am:' + x.id);
         const item = { id: x.id, o: x.o, t: x.t, e: x.e, k: old?.k || orgType(x.o), r: x.r, n: x.n, p: x.p, end: x.end, reg: x.reg, v: x.v, d: 1, s: 'am' };
-        if (old) { item.c = old.c; item.g = old.g; item.t = old.t || x.t; for (const f of ['ed', 'mj', 'q']) if (old[f]) item[f] = old[f]; }
+        if (old && !regen(old)) { item.c = old.c; item.g = old.g; item.t = old.t || x.t; if (old.gf) item.gf = 1; for (const f of ['ed', 'mj', 'q']) if (old[f]) item[f] = old[f]; }
+        else if (old) { item.c = old.c; item.t = old.t || x.t; item.g = genre(x.o + ' ' + x.t + ' ' + (x.jobs || []).join(' '), x.tax); item.gf = 1; for (const f of ['ed', 'mj', 'q']) if (old[f]) item[f] = old[f]; stat.regen = (stat.regen || 0) + 1; }
         else { item.c = cat(x.t, x.jobs); item.g = genre(x.o + ' ' + x.t + ' ' + (x.jobs || []).join(' '), x.tax); item.d = x.tax?.length ? 1 : 0; if (x.ed) item.ed = x.ed; if (x.mj) item.mj = x.mj; if (x.q) item.q = x.q; stat.newAm++; }
         out.push(item);
       }
@@ -201,6 +238,33 @@
         stat.an++;
       }
     } catch (e) { stat.errors.push('아트누리: ' + e.message); for (const x of base) if (x.s === 'an') out.push(x); }
+    // 4. 잡알리오 (인증키가 있을 때만: GitHub Actions의 DATA_GO_KR_KEY)
+    if (alioKey) {
+      const hide = m => String(m).split(alioKey).join('***').split(encodeURIComponent(alioKey)).join('***');
+      try {
+        const rows = [];
+        for (let page = 1; page <= 10; page++) {
+          progress(`잡알리오 ${page}쪽`);
+          const q = new URLSearchParams({ serviceKey: alioKey, resultType: 'json', ongoingYn: 'Y', numOfRows: '100', pageNo: String(page) });
+          const r = parseAlio(await fetchText('https://apis.data.go.kr/1051000/recruitment/list?' + q));
+          rows.push(...r.rows);
+          if (!r.rows.length || rows.length >= r.total) break;
+        }
+        stat.joAll = rows.length;
+        const norm = o => o.replace(/\(재\)|재단법인|\(사\)|사단법인|㈜|\(주\)|주식회사|\s/g, '');
+        const tok = s => new Set(s.replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w.length > 1));
+        const others = out.filter(x => x.s !== 'jo');
+        const seen = new Set();
+        for (const x of rows) {
+          const it = alioItem(x, today);
+          if (!it || seen.has(String(it.id))) continue;
+          seen.add(String(it.id));
+          const tw = tok(it.t), no = norm(it.o).slice(0, 4);
+          if (others.some(a => norm(a.o).slice(0, 4) === no && [...tok(a.t)].filter(w => tw.has(w)).length >= 2)) { stat.joDup = (stat.joDup || 0) + 1; continue; }
+          out.push(it); stat.jo++;
+        }
+      } catch (e) { stat.errors.push('잡알리오: ' + hide(e.message)); for (const x of base) if (x.s === 'jo') out.push(x); }
+    }
     const EDU = /예술교육|문화예술교육|교육파트|교육단원|예술강사|강사풀|에듀케이터|교육사\b|교육 ?프로그램|교육 ?기획|교육 ?담당|교육 ?운영|강사|교사|레슨|선생님|튜터/;
     const CLS = /클래식|오케스트라|교향|필하모닉|심포니|관현악|실내악|챔버|체임버|오페라|성악|합창|콘서트홀|지휘|현악|목관|금관|하프|바이올린|첼로/i;
     for (const x of out) { let g = (x.g || 'G').replace(/[EFCMN]/g, ''); if (CLS.test(x.t + ' ' + x.o)) { if (g === 'G') g = ''; if (!g.includes('U')) g += 'U'; g += 'C'; } if (x.c === 'edu' || EDU.test(x.t)) g += 'E'; if (/축제|페스티벌|festival|비엔날레|트리엔날레|아트페어/i.test(x.t + ' ' + x.o)) g += 'F'; if (/영화|시네마|cinema|film|필름|영상위원회/i.test(x.t + ' ' + x.o)) g += 'M'; x.g = g || 'G'; }
@@ -208,5 +272,5 @@
     for (const x of out) if (x.c === 'plan' || x.c === 'adm') x.c = /공공|재단/.test(x.k || '') ? 'adm' : 'plan';
     return { items: out, stat };
   }
-  root.ArtJobCollect = { collect, parseAmList, parseAmDetail, parseArko, arkoBody, parseAn, cat, genre, region, orgType, orgRegion };
+  root.ArtJobCollect = { collect, parseAmList, parseAmDetail, parseArko, arkoBody, parseAn, parseAlio, alioItem, cat, genre, region, orgType, orgRegion };
 })(typeof window !== 'undefined' ? window : globalThis);
