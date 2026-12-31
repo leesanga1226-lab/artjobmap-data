@@ -46,12 +46,14 @@ const notes = {
   ak: `한국문화예술위원회 · 마감일이 지나지 않은 공고 ${s.ak}건`,
   an: `한국문화예술위원회 운영 · 지원사업 찾기 ‘인력’ 진행중 공고 중 개인이 지원하는 일자리 ${s.an}건`,
   jo: `재정경제부 공공기관 채용정보(공공데이터포털 API) · 접수 중 공고 중 문화예술 관련 기관 ${s.jo}건`,
-  mc: `문화체육관광부 누리집 채용정보(본부·소속기관·공공기관 연동) · 체육·관광·언론 기관과 합격자 발표 제외 ${s.mc}건`
+  mc: `문화체육관광부 누리집 채용정보(본부·소속기관·공공기관 연동) · 체육·관광·언론 기관과 합격자 발표 제외 ${s.mc}건`,
+  mp: `인사혁신처 공공취업정보(공공데이터포털 API) · 국가유산청·지자체 박물관·미술관·예술단 등 문화예술 관련 공고 ${s.mp}건`
 };
-const srcs = (prev.sources || []).filter(x => (x.k !== 'jo' || s.jo > 0) && (x.k !== 'mc' || s.mc > 0));
+const srcs = (prev.sources || []).filter(x => (x.k !== 'jo' || s.jo > 0) && (x.k !== 'mc' || s.mc > 0) && (x.k !== 'mp' || s.mp > 0));
 if (s.jo > 0 && !srcs.some(x => x.k === 'jo')) srcs.push({ k: 'jo', n: '잡알리오', url: 'https://job.alio.go.kr/recruit.do', note: '' });
+if (s.mp > 0 && !srcs.some(x => x.k === 'mp')) srcs.push({ k: 'mp', n: '나라일터', url: 'https://www.gojobs.go.kr', note: '' });
 if (s.mc > 0 && !srcs.some(x => x.k === 'mc')) srcs.push({ k: 'mc', n: '문체부 채용정보', url: 'https://www.mcst.go.kr/site/s_notice/notice/jobList.jsp', note: '' });
-const D = { v: 2, updated: kst().slice(0, 16) + '+09:00', by: 'github-actions', stat: { am: s.am, ak: s.ak, an: s.an, jo: s.jo, joAll: s.joAll, joDup: s.joDup, mc: s.mc, mcAll: s.mcAll, mcDup: s.mcDup, newAm: s.newAm, errors: s.errors },
+const D = { v: 2, updated: kst().slice(0, 16) + '+09:00', by: 'github-actions', stat: { am: s.am, ak: s.ak, an: s.an, jo: s.jo, joAll: s.joAll, joDup: s.joDup, mc: s.mc, mcAll: s.mcAll, mcDup: s.mcDup, mp: s.mp, mpAll: s.mpAll, mpDup: s.mpDup, newAm: s.newAm, errors: s.errors },
   sources: srcs.map(x => ({ ...x, note: notes[x.k] || x.note })), items: r.items };
 fs.writeFileSync('data.json', JSON.stringify(D));
 console.log('저장:', D.updated, r.items.length + '건');

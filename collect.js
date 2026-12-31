@@ -219,11 +219,42 @@
     return it;
   }
 
+  // 나라일터(인사혁신처 공공취업정보, data.go.kr 15156780): 국가기관·지자체·공공기관 채용 중 문화예술 관련 공고만 남긴다
+  const MP_ORG = /국가유산청|문화체육관광부|박물관|미술관|국악원|국립극장|문화재단|아트센터|예술의전당|문화예술회관|문화회관|예술회관|예술단|교향악단|문화원/;
+  const MP_T = /학예|큐레이|박물관|미술관|문화예술|예술단|교향악단|관현악단|합창단|국악단|국악관현악|무용단|극단|오케스트라|무대|공연|전시\s*(기획|운영|해설|디자인)|도슨트|국가유산|문화유산|문화재(?!단)|공예|예술강사|예술교육|사서|도서관|아트센터|문화회관|예술회관/;
+  const MP_NOT_ORG = /교육청|교육지원청|초등학교|중학교|고등학교|유치원|체육회/;
+  const MP_NOT_T = /체육|스포츠|수영|관광해설|해설사\(관광/;
+  const MP_AREA = { 11: '서울', 26: '부산', 27: '대구', 28: '인천', 29: '전남·광주', 30: '대전', 31: '울산', 36: '충남', 41: '경기', 42: '강원', 51: '강원', 43: '충북', 44: '충남', 45: '전북', 52: '전북', 46: '전남·광주', 47: '경북', 48: '경남', 50: '제주' };
+  function parseMp(text) {
+    const d = new DOMParser().parseFromString(text, 'text/xml');
+    const get = (el, t) => (el.getElementsByTagName(t)[0]?.textContent || '').trim();
+    const code = get(d, 'resultCode') || get(d, 'returnReasonCode');
+    if (!['00', '0'].includes(code)) throw new Error('응답 코드 ' + code.slice(0, 6) + ' ' + (get(d, 'resultMsg') || get(d, 'returnAuthMsg')).slice(0, 60));
+    const rows = [...d.getElementsByTagName('item')].map(it => Object.fromEntries([...it.children].map(c => [c.tagName, (c.textContent || '').trim()])));
+    return { total: +get(d, 'totalCount') || 0, rows };
+  }
+  function mpItem(x, today, recent) {
+    const o = (x.insttname || '').replace(/\s+/g, ' ').trim(), t = (x.title || '').replace(/\s+/g, ' ').trim();
+    if (!o || !t || !/^\d+$/.test(x.idx || '') || MP_NOT_ORG.test(o) || MP_NOT_T.test(t) || MC_NOT_T.test(t) || !(MP_ORG.test(o) || MP_T.test(t))) return null;
+    const reg = joDate(x.regdate) || '';
+    const e0 = joDate(x.enddate);
+    const end = e0 && reg && (new Date(e0) - new Date(reg)) / 864e5 > 183 ? null : e0;
+    if (end ? end < today : !(reg && reg >= recent)) return null;
+    const codes = (x.areacode || '').split(',').map(c => c.trim()).filter(c => c && c !== '00000');
+    const r0 = orgRegion(t), ra = codes.length ? MP_AREA[+codes[0].slice(0, 2)] : null;
+    const r = r0 !== '기타' ? r0 : ra || (MC_RG.find(([, re]) => re.test(o)) || [orgRegion(o)])[0];
+    const n = /신입|인턴|청년|경력\s*무관/.test(t) ? 1 : 0;
+    const it = { id: +x.idx, o, t, c: cat(t, []) === 'etc' ? 'plan' : cat(t, []), e: mcEmp(t), k: '공공', r, n, p: 0, end: end || null, reg, v: +(x.readnum || 0), d: 1, s: 'mp', g: genre(o + ' ' + t, []) };
+    if (!end) it.nd = 1;
+    if (!n) it.nu = 1;
+    return it;
+  }
+
   async function collect(fetchText, { base = [], progress = () => {}, now = new Date(), alioKey = '' } = {}) {
     const today = ymd(now);
     const cutoff = ymd(new Date(now.getTime() - 76 * 864e5));
     const known = new Map(base.map(x => [x.s + ':' + x.id, x]));
-    const out = [], stat = { am: 0, ak: 0, an: 0, jo: 0, mc: 0, newAm: 0, errors: [] };
+    const out = [], stat = { am: 0, ak: 0, an: 0, jo: 0, mc: 0, mp: 0, newAm: 0, errors: [] };
     // 1. 아트모아
     try {
       const rows = [];
@@ -317,7 +348,38 @@
         }
       } catch (e) { stat.errors.push('잡알리오: ' + hide(e.message)); for (const x of base) if (x.s === 'jo') out.push(x); }
     }
-    // 5. 문체부 채용정보
+    // 5. 나라일터 (인증키가 있을 때만). 정렬 조건이 먹지 않아 최근 등록일 범위로 받는다
+    if (alioKey) {
+      const hide = m => String(m).split(alioKey).join('***').split(encodeURIComponent(alioKey)).join('***');
+      try {
+        const recent = ymd(new Date(now.getTime() - 14 * 864e5));
+        const rows = [];
+        for (let page = 1; page <= 80; page++) {
+          progress(`나라일터 ${page}쪽`);
+          const q = new URLSearchParams({ serviceKey: alioKey, pageNo: String(page), numOfRows: '100', Pblanc_ty: '', Instt_se: '', Sort_order: 'desc',
+            Begin_de: ymd(new Date(now.getTime() - 30 * 864e5)), End_de: today });
+          const r = parseMp(await fetchText('https://apis.data.go.kr/1760000/PblJobService/getList?' + q));
+          rows.push(...r.rows);
+          if (!r.rows.length || rows.length >= r.total) break;
+        }
+        stat.mpAll = rows.length;
+        const norm = o => o.replace(/\(재\)|재단법인|\(사\)|사단법인|㈜|\(주\)|주식회사|\s/g, '');
+        const tok = s => new Set(s.replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w.length > 1));
+        const others = out.filter(x => x.s !== 'mp');
+        const seen = new Set(others.map(x => x.t.replace(/[^\p{L}\p{N}]/gu, '')));
+        for (const x of rows) {
+          const it = mpItem(x, today, recent);
+          if (!it) continue;
+          const key = it.t.replace(/[^\p{L}\p{N}]/gu, '');
+          if (seen.has(key) || seen.has('id:' + it.id)) { if (seen.has(key)) stat.mpDup = (stat.mpDup || 0) + 1; continue; }
+          seen.add(key); seen.add('id:' + it.id);
+          const tw = tok(it.t), ws = it.o.split(' ').map(w => norm(w).slice(0, 4));
+          if (others.some(a => ws.includes(norm(a.o).slice(0, 4)) && [...tok(a.t)].filter(w => tw.has(w)).length >= 3)) { stat.mpDup = (stat.mpDup || 0) + 1; continue; }
+          out.push(it); stat.mp++;
+        }
+      } catch (e) { stat.errors.push('나라일터: ' + hide(e.message)); for (const x of base) if (x.s === 'mp') out.push(x); }
+    }
+    // 6. 문체부 채용정보 (나라일터와 겹치면 마감일이 있는 나라일터 쪽을 남긴다)
     try {
       const recent = ymd(new Date(now.getTime() - 14 * 864e5));
       const rows = [];
@@ -330,15 +392,15 @@
       const norm = o => o.replace(/\(재\)|재단법인|\(사\)|사단법인|㈜|\(주\)|주식회사|\s/g, '');
       const tok = s => new Set(s.replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w.length > 1));
       const others = out.filter(x => x.s !== 'mc');
-      const seen = new Set();
+      const seen = new Set(others.map(x => x.t.replace(/[^\p{L}\p{N}]/gu, '')));
       for (const x of rows) {
         const it = mcItem(x, today, recent);
         if (!it) continue;
         const key = it.t.replace(/[^\p{L}\p{N}]/gu, '');
-        if (seen.has(key) || seen.has('id:' + it.id)) continue;
+        if (seen.has(key) || seen.has('id:' + it.id)) { if (seen.has(key)) stat.mcDup = (stat.mcDup || 0) + 1; continue; }
         seen.add(key); seen.add('id:' + it.id);
         const tw = tok(it.t), no = norm(it.o).slice(0, 4);
-        if (others.some(a => norm(a.o).slice(0, 4) === no && [...tok(a.t)].filter(w => tw.has(w)).length >= 2)) { stat.mcDup = (stat.mcDup || 0) + 1; continue; }
+        if (others.some(a => (norm(a.o).slice(0, 4) === no || a.o.split(' ').some(w => norm(w).slice(0, 4) === no)) && [...tok(a.t)].filter(w => tw.has(w)).length >= 2)) { stat.mcDup = (stat.mcDup || 0) + 1; continue; }
         out.push(it); stat.mc++;
       }
     } catch (e) { stat.errors.push('문체부 채용정보: ' + e.message); for (const x of base) if (x.s === 'mc') out.push(x); }
@@ -349,5 +411,5 @@
     for (const x of out) if (x.c === 'plan' || x.c === 'adm') x.c = /공공|재단/.test(x.k || '') ? 'adm' : 'plan';
     return { items: out, stat };
   }
-  root.ArtJobCollect = { collect, parseAmList, parseAmDetail, parseArko, arkoBody, parseAn, parseAlio, alioItem, parseMc, mcItem, cat, genre, region, orgType, orgRegion };
+  root.ArtJobCollect = { collect, parseAmList, parseAmDetail, parseArko, arkoBody, parseAn, parseAlio, alioItem, parseMc, mcItem, parseMp, mpItem, cat, genre, region, orgType, orgRegion };
 })(typeof window !== 'undefined' ? window : globalThis);
