@@ -1,4 +1,4 @@
-// 아트잡맵 수집기: 아트모아·아르코 잡마켓·아트누리 HTML/JSON과 잡알리오 공공데이터 API 응답을 받아 data.json 항목으로 바꾼다.
+// 아트잡맵 수집기: 아트모아·아르코 잡마켓·아트누리 HTML/JSON, 잡알리오 공공데이터 API 응답, 문체부 채용정보 목록을 받아 data.json 항목으로 바꾼다.
 // fetchText(url, {method, body, jar}) 를 주입받아 쓴다 (앱에서는 curl.exe, 시험에서는 fetch).
 (function (root) {
   const RG = [['서울'], ['경기'], ['인천'], ['강원'], ['충북'], ['충남', '세종'], ['대전'], ['전북'], ['전남·광주', '전남', '광주'], ['경북'], ['대구'], ['경남'], ['울산'], ['부산'], ['제주']];
@@ -169,11 +169,59 @@
     return it;
   }
 
+  // 문체부 채용정보: 문화체육관광부 누리집이 본부·소속기관·공공기관 채용 게시판을 연동해 모은 목록 (www.mcst.go.kr)
+  const MC_TABS = [['01', 1], ['02', 2], ['03', 2]];
+  const MC_NOT_ORG = /대한체육회|국민체육|체육산업|스포츠|태권도|그랜드코리아레저|관광공사|언론진흥|게임물|도박/;
+  const MC_NOT_T = /합격자|합격\s*발표|대상자\s*발표|결과|면접\s*(전형\s*)?(일정|안내|실시|장소)|시험\s*(일정|장소|안내)|임용\s*절차|채용\s*취소|위원\s*(공개\s*)?(모집|공모|위촉)|위원회\s*위원|자문위원|평가위원|심사위원|추천위원|명단/;
+  const MC_RG = [['전남·광주', /국립광주박물관|국립나주박물관|아시아문화|남도국악원|콘텐츠진흥원|문화예술위원회/], ['전북', /국립전주박물관|국립익산박물관|민속국악원|출판문화산업진흥원/],
+    ['충남', /국립부여박물관|국립공주박물관|세종도서관/], ['경북', /국립경주박물관/], ['대구', /국립대구박물관/], ['충북', /국립청주박물관/], ['경남', /국립김해박물관|국립진주박물관|진주국악원|저작권위원회/],
+    ['제주', /국립제주박물관/], ['강원', /국립춘천박물관/], ['부산', /부산국악원|영화진흥위원회|영상물등급위원회/],
+    ['서울', /문화체육관광부|국립중앙박물관|국립현대미술관|국립극장|국립중앙극장|공연예술박물관|국립국악원|국립민속박물관|국립한글박물관|대한민국역사박물관|한국예술종합학교|국립중앙도서관|어린이청소년도서관|예술의전당|정동극장|문화예술교육진흥원|문학번역원|저작권보호원|세종학당|국악방송|예술원|국악중|국악고|전통예술중|전통예술고|국립국어원|예술경영지원센터|공예디자인|문화정보원|문화관광연구원|예술인복지|박물관문화재단/]];
+  const mcDate = s => { const m = String(s || '').match(/(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})/); return m ? m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0') : null; };
+  // 공고명에 '~1.12.' '(~2026.12.29. 17:00)' '~1/3' 처럼 적힌 마감일
+  const mcTitleEnd = (t, reg) => {
+    let m = t.match(/~\s*(20\d{2})\s*[.\-/]\s*(\d{1,2})\s*[.\-/]\s*(\d{1,2})/);
+    if (m) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
+    m = t.match(/~\s*(\d{1,2})\s*[./]\s*(\d{1,2})(?!\d)/);
+    if (!m || !reg) return null;
+    const mo = +m[1], d = +m[2]; if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+    let y = +reg.slice(0, 4); if (mo < +reg.slice(5, 7)) y++;
+    return y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  };
+  const mcEmp = t => /인턴/.test(t) ? '인턴' : /임기제|기간제|계약직|대체인력|공무직|무기계약|한시/.test(t) ? '계약직' : /정규직|신입직원|공개채용|공채|경력경쟁|공개경쟁/.test(t) ? '정규직'
+    : /프리랜서|위촉|강사|객원/.test(t) ? '프리랜서' : /시간제|아르바이트|단시간/.test(t) ? '시간제' : '기타';
+  function parseMc(html, tab) {
+    return [...doc(html).querySelectorAll('table tbody tr')].map(tr => {
+      const a = tr.querySelector('a'); if (!a) return null;
+      const on = a.getAttribute('onclick') || '';
+      const seq = (on.match(/fnView\((\d+)\)/) || on.match(/updateCnt\([^,]+,\s*'(\d+)'/) || [])[1];
+      const p = tr.querySelector('p.tit'); if (!seq || !p) return null;
+      for (const b of p.querySelectorAll('span')) b.remove();
+      const href = a.getAttribute('href') || '';
+      const u = tab === '01' ? 'https://www.mcst.go.kr/site/s_notice/notice/jobView.jsp?pSeq=' + seq : /^https?:\/\/[^\s"'<>]+$/.test(href) ? href : '';
+      const td = k => (tr.querySelector('td[aria-label="' + k + '"]')?.textContent || '').trim();
+      return { id: (tab === '01' ? 'b' : '') + seq, o: (tr.querySelector('.org')?.textContent || '').replace(/[\[\]]/g, ' ').replace(/\s+/g, ' ').trim(), t: (p.textContent || '').replace(/\s+/g, ' ').trim(),
+        u, reg: mcDate(td('게시일')), end: mcDate(td('마감일자')), v: +(td('조회수').replace(/\D/g, '') || 0) };
+    }).filter(Boolean);
+  }
+  function mcItem(x, today, recent) {
+    if (!x.o || !x.t || !x.u || MC_NOT_ORG.test(x.o) || MC_NOT_T.test(x.t)) return null;
+    const end = x.end || mcTitleEnd(x.t, x.reg);
+    if (end ? end < today : !(x.reg && x.reg >= recent)) return null;
+    const r0 = orgRegion(x.t), rg = v => (MC_RG.find(([, re]) => re.test(v)) || [])[0];
+    const r = r0 !== '기타' ? r0 : rg(x.t) || rg(x.o) || orgRegion(x.o);
+    const n = /신입|인턴|청년|경력\s*무관/.test(x.t) ? 1 : 0;
+    const it = { id: x.id, o: x.o, t: x.t, u: x.u, c: cat(x.t, []) === 'etc' ? 'plan' : cat(x.t, []), e: mcEmp(x.t), k: '공공', r, n, p: 0, end: end || null, reg: x.reg || '', v: x.v, d: 1, s: 'mc', g: genre(x.o + ' ' + x.t, []) };
+    if (!end) it.nd = 1;
+    if (!n) it.nu = 1;
+    return it;
+  }
+
   async function collect(fetchText, { base = [], progress = () => {}, now = new Date(), alioKey = '' } = {}) {
     const today = ymd(now);
     const cutoff = ymd(new Date(now.getTime() - 76 * 864e5));
     const known = new Map(base.map(x => [x.s + ':' + x.id, x]));
-    const out = [], stat = { am: 0, ak: 0, an: 0, jo: 0, newAm: 0, errors: [] };
+    const out = [], stat = { am: 0, ak: 0, an: 0, jo: 0, mc: 0, newAm: 0, errors: [] };
     // 1. 아트모아
     try {
       const rows = [];
@@ -267,6 +315,31 @@
         }
       } catch (e) { stat.errors.push('잡알리오: ' + hide(e.message)); for (const x of base) if (x.s === 'jo') out.push(x); }
     }
+    // 5. 문체부 채용정보
+    try {
+      const recent = ymd(new Date(now.getTime() - 14 * 864e5));
+      const rows = [];
+      for (const [tab, pages] of MC_TABS) for (let page = 1; page <= pages; page++) {
+        progress(`문체부 채용정보 ${tab}탭 ${page}쪽`);
+        rows.push(...parseMc(await fetchText(`https://www.mcst.go.kr/site/s_notice/notice/jobList.jsp?pTab=${tab}&pCntPerPage=100&pCurrentPage=${page}`), tab));
+      }
+      if (!rows.length) throw new Error('목록을 읽지 못했습니다');
+      stat.mcAll = rows.length;
+      const norm = o => o.replace(/\(재\)|재단법인|\(사\)|사단법인|㈜|\(주\)|주식회사|\s/g, '');
+      const tok = s => new Set(s.replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w.length > 1));
+      const others = out.filter(x => x.s !== 'mc');
+      const seen = new Set();
+      for (const x of rows) {
+        const it = mcItem(x, today, recent);
+        if (!it) continue;
+        const key = it.t.replace(/[^\p{L}\p{N}]/gu, '');
+        if (seen.has(key) || seen.has('id:' + it.id)) continue;
+        seen.add(key); seen.add('id:' + it.id);
+        const tw = tok(it.t), no = norm(it.o).slice(0, 4);
+        if (others.some(a => norm(a.o).slice(0, 4) === no && [...tok(a.t)].filter(w => tw.has(w)).length >= 2)) { stat.mcDup = (stat.mcDup || 0) + 1; continue; }
+        out.push(it); stat.mc++;
+      }
+    } catch (e) { stat.errors.push('문체부 채용정보: ' + e.message); for (const x of base) if (x.s === 'mc') out.push(x); }
     const EDU = /예술교육|문화예술교육|교육파트|교육단원|예술강사|강사풀|에듀케이터|교육사\b|교육 ?프로그램|교육 ?기획|교육 ?담당|교육 ?운영|강사|교사|레슨|선생님|튜터/;
     const CLS = /클래식|오케스트라|교향|필하모닉|심포니|관현악|실내악|챔버|체임버|오페라|성악|합창|콘서트홀|지휘|현악|목관|금관|하프|바이올린|첼로/i;
     for (const x of out) { let g = (x.g || 'G').replace(/[EFCMN]/g, ''); if (CLS.test(x.t + ' ' + x.o)) { if (g === 'G') g = ''; if (!g.includes('U')) g += 'U'; g += 'C'; } if (x.c === 'edu' || EDU.test(x.t)) g += 'E'; if (/축제|페스티벌|festival|비엔날레|트리엔날레|아트페어/i.test(x.t + ' ' + x.o)) g += 'F'; if (/영화|시네마|cinema|film|필름|영상위원회/i.test(x.t + ' ' + x.o)) g += 'M'; x.g = g || 'G'; }
@@ -274,5 +347,5 @@
     for (const x of out) if (x.c === 'plan' || x.c === 'adm') x.c = /공공|재단/.test(x.k || '') ? 'adm' : 'plan';
     return { items: out, stat };
   }
-  root.ArtJobCollect = { collect, parseAmList, parseAmDetail, parseArko, arkoBody, parseAn, parseAlio, alioItem, cat, genre, region, orgType, orgRegion };
+  root.ArtJobCollect = { collect, parseAmList, parseAmDetail, parseArko, arkoBody, parseAn, parseAlio, alioItem, parseMc, mcItem, cat, genre, region, orgType, orgRegion };
 })(typeof window !== 'undefined' ? window : globalThis);
