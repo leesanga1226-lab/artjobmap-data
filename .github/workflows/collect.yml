@@ -17,6 +17,8 @@ jobs:
   collect:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      govfail: ${{ steps.run.outputs.govfail }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,15 +26,41 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm install --no-audit --no-fund
-      - run: node run.mjs
+      - id: run
+        run: bash ci.sh
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
-      - name: 바뀐 data.json 저장
-        run: |
-          git config user.name "artjobmap-bot"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data.json
-          if git diff --cached --quiet; then echo "바뀐 내용 없음"; exit 0; fi
-          git commit -m "공고 갱신 $(TZ=Asia/Seoul date +'%Y-%m-%d %H:%M')"
-          for i in 1 2 3; do git pull --rebase -q && git push && exit 0; sleep 5; done; exit 1
+  # 공공 채널은 실행기 IP에 따라 접속이 막힐 때가 있어, 실패하면 새 실행기에서 다시 돈다 (최대 두 번)
+  retry1:
+    needs: collect
+    if: needs.collect.outputs.govfail == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      govfail: ${{ steps.run.outputs.govfail }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - id: run
+        run: bash ci.sh
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+  retry2:
+    needs: retry1
+    if: needs.retry1.outputs.govfail == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: bash ci.sh
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
