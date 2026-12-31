@@ -136,7 +136,7 @@
 
   // 잡알리오(공공기관 채용정보, 재정경제부 · data.go.kr 15125273) 응답 중 문화예술 관련 기관 공고만 남긴다
   const JO_ORG = /예술|콘텐츠|영화|영상물|출판|박물관|미술관|극장|국악|저작권|공예|디자인진흥|국가유산|문화재|발레단|오페라단|합창단|심포니|현대무용단|문화정보원|문화관광연구원|아시아문화|세종학당|국제문화/;
-  const JO_NOT = /농림|농어|수산|식품|체육|관광공사/;
+  const JO_NOT = /농림|농어|수산|식품|체육|관광공사|국방|게임물/;
   const JO_ART = /공연|전시|예술|학예|큐레이|박물관|미술관|극장|문화예술/;
   const JO_ED = [['학력무관', /무관/], ['고졸', /고졸|고등/], ['전문대', /2~3|2-3|전문/], ['대졸(4년)', /4년|대졸|학사/], ['대학원', /석사|박사|대학원/]];
   const joStr = v => (Array.isArray(v) ? v.join(',') : String(v ?? '')).trim();
@@ -155,7 +155,7 @@
   function alioItem(x, today) {
     const o = joStr(x.instNm), t = joStr(x.recrutPbancTtl).replace(/\s+/g, ' ');
     const ncs = joStr(x.ncsCdNmLst);
-    if (!o || !t || JO_NOT.test(o) || !(JO_ORG.test(o) || (/문화.?예술/.test(ncs) && JO_ART.test(t)))) return null;
+    if (!o || !t || JO_NOT.test(o) || !(JO_ORG.test(o) || JO_ART.test(t) || /문화.?예술/.test(ncs) && /기획|홍보|디자인|콘텐츠/.test(t))) return null;
     const end = joDate(x.pbancEndYmd);
     if (end && end < today) return null;
     const ht = joStr(x.hireTypeLst), hn = joStr(x.hireTypeNmLst);
