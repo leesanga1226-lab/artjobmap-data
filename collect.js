@@ -250,7 +250,8 @@
     return it;
   }
 
-  async function collect(fetchText, { base = [], progress = () => {}, now = new Date(), alioKey = '' } = {}) {
+  async function collect(fetchText, { base = [], progress = () => {}, now = new Date(), alioKey = '', state: state0 = {} } = {}) {
+    const state = { ...state0 };
     const today = ymd(now);
     const cutoff = ymd(new Date(now.getTime() - 76 * 864e5));
     const known = new Map(base.map(x => [x.s + ':' + x.id, x]));
@@ -348,36 +349,51 @@
         }
       } catch (e) { stat.errors.push('잡알리오: ' + hide(e.message)); for (const x of base) if (x.s === 'jo') out.push(x); }
     }
-    // 5. 나라일터 (인증키가 있을 때만). 정렬 조건이 먹지 않아 최근 등록일 범위로 받는다
+    // 5. 나라일터 (인증키가 있을 때만). API가 느려(한 쪽 15초 안팎) 매번 최근 3일만 새로 받고,
+    //    그 이전 공고는 지난번 data.json에 있던 것을 이어 쓴다. 처음에는 한 번에 3일씩 거슬러 올라가 21일치를 채운다.
     if (alioKey) {
       const hide = m => String(m).split(alioKey).join('***').split(encodeURIComponent(alioKey)).join('***');
-      try {
-        const recent = ymd(new Date(now.getTime() - 14 * 864e5));
-        const rows = [];
-        for (let page = 1; page <= 80; page++) {
-          progress(`나라일터 ${page}쪽`);
-          const q = new URLSearchParams({ serviceKey: alioKey, pageNo: String(page), numOfRows: '100', Pblanc_ty: '', Instt_se: '', Sort_order: 'desc',
-            Begin_de: ymd(new Date(now.getTime() - 30 * 864e5)), End_de: today });
-          const r = parseMp(await fetchText('https://apis.data.go.kr/1760000/PblJobService/getList?' + q));
-          rows.push(...r.rows);
-          if (!r.rows.length || rows.length >= r.total) break;
-        }
-        stat.mpAll = rows.length;
-        const norm = o => o.replace(/\(재\)|재단법인|\(사\)|사단법인|㈜|\(주\)|주식회사|\s/g, '');
-        const tok = s => new Set(s.replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w.length > 1));
-        const others = out.filter(x => x.s !== 'mp');
-        const seen = new Set(others.map(x => x.t.replace(/[^\p{L}\p{N}]/gu, '')));
-        for (const x of rows) {
-          const it = mpItem(x, today, recent);
-          if (!it) continue;
-          const key = it.t.replace(/[^\p{L}\p{N}]/gu, '');
-          if (seen.has(key) || seen.has('id:' + it.id)) { if (seen.has(key)) stat.mpDup = (stat.mpDup || 0) + 1; continue; }
-          seen.add(key); seen.add('id:' + it.id);
-          const tw = tok(it.t), ws = it.o.split(' ').map(w => norm(w).slice(0, 4));
-          if (others.some(a => ws.includes(norm(a.o).slice(0, 4)) && [...tok(a.t)].filter(w => tw.has(w)).length >= 3)) { stat.mpDup = (stat.mpDup || 0) + 1; continue; }
-          out.push(it); stat.mp++;
-        }
-      } catch (e) { stat.errors.push('나라일터: ' + hide(e.message)); for (const x of base) if (x.s === 'mp') out.push(x); }
+      const day = k => ymd(new Date(now.getTime() - k * 864e5));
+      const recent = day(14), floor = day(21), st = { ...(state.mp || {}) };
+      const t0 = Date.now(), BUDGET = 6 * 60e3;
+      const b0 = st.last && st.last < day(2) ? (st.last > floor ? st.last : floor) : day(2);
+      const wins = [[b0, today]];
+      const from = st.from && st.from <= b0 ? st.from : b0;
+      if (from > floor) { const f = new Date(from); wins.push([ymd(new Date(Math.max(new Date(floor).getTime(), f.getTime() - 3 * 864e5))), ymd(new Date(f.getTime() - 864e5))]); }
+      const rows = [];
+      for (const [w, [b, e]] of wins.entries()) {
+        try {
+          const part = [];
+          for (let page = 1; page <= 30; page++) {
+            if (Date.now() - t0 > BUDGET) throw new Error('시간 안에 다 받지 못함');
+            progress(`나라일터 ${b}~${e} ${page}쪽`);
+            const q = new URLSearchParams({ serviceKey: alioKey, pageNo: String(page), numOfRows: '100', Pblanc_ty: '', Instt_se: '', Sort_order: 'desc', Begin_de: b, End_de: e });
+            const r = parseMp(await fetchText('https://apis.data.go.kr/1760000/PblJobService/getList?' + q));
+            part.push(...r.rows);
+            if (!r.rows.length || part.length >= r.total) break;
+          }
+          rows.push(...part);
+          if (w === 0) st.last = today; else st.from = b;
+        } catch (err) { stat.errors.push(`나라일터 ${b}~${e}: ` + hide(err.message)); }
+      }
+      if (!st.from) st.from = b0;
+      state.mp = st;
+      stat.mpAll = rows.length;
+      const norm = o => o.replace(/\(재\)|재단법인|\(사\)|사단법인|㈜|\(주\)|주식회사|\s/g, '');
+      const tok = s => new Set(s.replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w.length > 1));
+      const others = out.filter(x => x.s !== 'mp');
+      const seen = new Set(others.map(x => x.t.replace(/[^\p{L}\p{N}]/gu, '')));
+      const fresh = rows.map(x => mpItem(x, today, recent)).filter(Boolean);
+      const freshIds = new Set(fresh.map(x => x.id));
+      const kept = base.filter(x => x.s === 'mp' && !freshIds.has(x.id) && (x.end ? x.end >= today : x.reg >= recent) && !MC_NOT_T.test(x.t));
+      for (const it of [...fresh, ...kept]) {
+        const key = it.t.replace(/[^\p{L}\p{N}]/gu, '');
+        if (seen.has(key) || seen.has('id:' + it.id)) { if (seen.has(key)) stat.mpDup = (stat.mpDup || 0) + 1; continue; }
+        seen.add(key); seen.add('id:' + it.id);
+        const tw = tok(it.t), ws = it.o.split(' ').map(w => norm(w).slice(0, 4));
+        if (others.some(a => ws.includes(norm(a.o).slice(0, 4)) && [...tok(a.t)].filter(w => tw.has(w)).length >= 3)) { stat.mpDup = (stat.mpDup || 0) + 1; continue; }
+        out.push(it); stat.mp++;
+      }
     }
     // 6. 문체부 채용정보 (나라일터와 겹치면 마감일이 있는 나라일터 쪽을 남긴다)
     try {
@@ -409,7 +425,7 @@
     for (const x of out) { let g = (x.g || 'G').replace(/[EFCMN]/g, ''); if (CLS.test(x.t + ' ' + x.o)) { if (g === 'G') g = ''; if (!g.includes('U')) g += 'U'; g += 'C'; } if (x.c === 'edu' || EDU.test(x.t)) g += 'E'; if (/축제|페스티벌|festival|비엔날레|트리엔날레|아트페어/i.test(x.t + ' ' + x.o)) g += 'F'; if (/영화|시네마|cinema|film|필름|영상위원회/i.test(x.t + ' ' + x.o)) g += 'M'; x.g = g || 'G'; }
     // 예술행정 = 공공기관·문화재단의 사업운영·경영지원 / 사업운영 = 예술기업·예술단체의 지원사업·프로젝트 운영(정산·회계·행정·PM 포함)
     for (const x of out) if (x.c === 'plan' || x.c === 'adm') x.c = /공공|재단/.test(x.k || '') ? 'adm' : 'plan';
-    return { items: out, stat };
+    return { items: out, stat, state };
   }
   root.ArtJobCollect = { collect, parseAmList, parseAmDetail, parseArko, arkoBody, parseAn, parseAlio, alioItem, parseMc, mcItem, parseMp, mpItem, cat, genre, region, orgType, orgRegion };
 })(typeof window !== 'undefined' ? window : globalThis);

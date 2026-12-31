@@ -34,7 +34,7 @@ const kst = () => new Date(Date.now() + 9 * 36e5).toISOString();
 const prev = JSON.parse(fs.readFileSync('data.json', 'utf8'));
 const alioKey = (process.env.DATA_GO_KR_KEY || '').trim();
 console.log('잡알리오 인증키:', alioKey ? '있음' : '없음 (잡알리오 건너뜀)');
-const r = await globalThis.ArtJobCollect.collect(fetchText, { base: prev.items || [], progress: m => console.log(m), alioKey });
+const r = await globalThis.ArtJobCollect.collect(fetchText, { base: prev.items || [], progress: m => console.log(m), alioKey, state: prev.state || {} });
 const s = r.stat;
 console.log(JSON.stringify(s));
 if (r.items.length < 150 || s.am < 100) {
@@ -54,6 +54,6 @@ if (s.jo > 0 && !srcs.some(x => x.k === 'jo')) srcs.push({ k: 'jo', n: '잡알�
 if (s.mp > 0 && !srcs.some(x => x.k === 'mp')) srcs.push({ k: 'mp', n: '나라일터', url: 'https://www.gojobs.go.kr', note: '' });
 if (s.mc > 0 && !srcs.some(x => x.k === 'mc')) srcs.push({ k: 'mc', n: '문체부 채용정보', url: 'https://www.mcst.go.kr/site/s_notice/notice/jobList.jsp', note: '' });
 const D = { v: 2, updated: kst().slice(0, 16) + '+09:00', by: 'github-actions', stat: { am: s.am, ak: s.ak, an: s.an, jo: s.jo, joAll: s.joAll, joDup: s.joDup, mc: s.mc, mcAll: s.mcAll, mcDup: s.mcDup, mp: s.mp, mpAll: s.mpAll, mpDup: s.mpDup, newAm: s.newAm, errors: s.errors },
-  sources: srcs.map(x => ({ ...x, note: notes[x.k] || x.note })), items: r.items };
+  sources: srcs.map(x => ({ ...x, note: notes[x.k] || x.note })), items: r.items, state: r.state };
 fs.writeFileSync('data.json', JSON.stringify(D));
 console.log('저장:', D.updated, r.items.length + '건');
